@@ -61,7 +61,7 @@ export function startProxyServer(argv = process.argv.slice(2), opts = {}) {
     process.exit(1);
   }
   if (!engine.pool.length) {
-    console.log(`[提示] 当前账号池为空，已允许空池启动以便打开控制台：http://${HOST}:${PORT}/panel 注册或导入账号。`);
+    console.log(`[提示] 当前账号池为空，已允许空池启动以便打开 WebUI 控制台：http://${HOST}:${PORT}/panel 批量导入账号。`);
   }
   engine.startBackgroundLoops();
   const handleMcpHttp = createMcpHttpHandler({ roots: opts.fsRoots, proxy: PROXY_ARG || undefined });
@@ -105,9 +105,14 @@ export function startProxyServer(argv = process.argv.slice(2), opts = {}) {
       return;
     }
 
+    if (req.method === 'GET' && p === '/' && /text\/html/i.test(String(req.headers.accept || ''))) {
+      res.writeHead(302, { location: '/panel' });
+      res.end();
+      return;
+    }
     if (req.method === 'GET' && (p === '/' || p === '/health')) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok', service: 'mistral-reverse-proxy', conversations: engine.conversations.size, config: CONFIG }));
+      res.end(JSON.stringify({ status: 'ok', service: 'mistral-reverse-proxy', webui: `http://${HOST}:${PORT}/panel`, conversations: engine.conversations.size, config: CONFIG }));
       return;
     }
     const readJson = async (limitBytes = 512 * 1024) => {

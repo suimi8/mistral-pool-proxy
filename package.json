@@ -1,0 +1,19 @@
+{
+  "name": "mistral-pool-proxy",
+  "version": "1.8.17",
+  "description": "Standalone Mistral Le Chat multi-account reverse proxy & WebUI panel (OpenAI & Anthropic APIs, batch import/export, proxy pool, Cloudflare bridge, and Magpie plugin)",
+  "type": "module",
+  "main": "./reverse_proxy.mjs",
+  "scripts": {
+    "start": "node reverse_proxy.mjs",
+    "webui": "node reverse_proxy.mjs --open",
+    "test": "node magpie-plugin/test/check.mjs",
+    "import-accounts": "node magpie-plugin/tools/import-accounts.mjs",
+    "balances": "node magpie-plugin/tools/balances.mjs",
+    "inspect": "node magpie-plugin/tools/inspect-pool.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
