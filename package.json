@@ -1,6 +1,6 @@
 {
   "name": "mistral-pool-proxy",
-  "version": "1.8.17",
+  "version": "1.8.18",
   "description": "Standalone Mistral Le Chat multi-account reverse proxy & WebUI panel (OpenAI & Anthropic APIs, batch import/export, proxy pool, Cloudflare bridge, and Magpie plugin)",
   "type": "module",
   "main": "./reverse_proxy.mjs",

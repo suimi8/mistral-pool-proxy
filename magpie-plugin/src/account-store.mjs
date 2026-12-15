@@ -46,10 +46,62 @@ function acquireLock(accountsPath, timeoutMs = 15000) {
   }
 }
 
+export function isJsonlPath(file) {
+  return /\.jsonl$/i.test(String(file || '').trim());
+}
+
+export function parseAccountsContent(rawText) {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return {};
+  try {
+    let parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.accounts && typeof parsed.accounts === 'object' && !Array.isArray(parsed.accounts)) {
+      parsed = parsed.accounts;
+    }
+    if (Array.isArray(parsed)) {
+      const map = {};
+      for (const item of parsed) {
+        if (!item || typeof item !== 'object') continue;
+        const em = String(item.email || '').trim();
+        if (em) map[em] = { ...item, email: em };
+      }
+      return map;
+    }
+    if (parsed && typeof parsed === 'object') {
+      if (typeof parsed.email === 'string' && parsed.email.trim() && (parsed.session || parsed.cookie || parsed.cookies || parsed.valid !== undefined)) {
+        const em = parsed.email.trim();
+        return { [em]: { ...parsed, email: em } };
+      }
+      return parsed;
+    }
+    return {};
+  } catch {
+    const map = {};
+    for (const rawLine of trimmed.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+      try {
+        const obj = JSON.parse(line);
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+        const em = String(obj.email || '').trim();
+        if (em) {
+          map[em] = { ...obj, email: em };
+        } else {
+          const keys = Object.keys(obj);
+          if (keys.length === 1 && obj[keys[0]] && typeof obj[keys[0]] === 'object') {
+            map[keys[0]] = { ...obj[keys[0]], email: obj[keys[0]].email || keys[0] };
+          }
+        }
+      } catch {}
+    }
+    return map;
+  }
+}
+
 export function loadAccountsFile(accountsFile = 'accounts.json') {
   const p = resolve(accountsFile);
   try {
-    return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8') || '{}') : {};
+    return existsSync(p) ? parseAccountsContent(readFileSync(p, 'utf8') || '') : {};
   } catch {
     return {};
   }

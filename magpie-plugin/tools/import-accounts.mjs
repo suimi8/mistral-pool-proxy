@@ -10,6 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseAccountsContent } from '../src/account-store.mjs';
 
 export const PROVIDER_ID = 'mistral-pool';
 
@@ -32,7 +33,7 @@ function accountKeyId(cookie) {
 
 export function importAccountsFile(file, opts = {}) {
   const { dryRun = false, proOnly = false, includeInvalid = false, configDir = magpieConfigDir() } = opts;
-  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  const raw = parseAccountsContent(readFileSync(file, 'utf8'));
   const authFile = path.join(configDir, 'plugin-auth.json');
   let authData = {};
   if (existsSync(authFile)) {

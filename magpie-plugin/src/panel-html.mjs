@@ -358,8 +358,8 @@ export function renderPanelHtml() {
         </div>
         <button id="btnQueryBal" class="btn-secondary" type="button" onclick="queryAllBalances()">查询全部余额</button>
         <button id="btnExportAcc" class="btn-secondary" type="button" onclick="exportAccountsJson()">📤 导出 JSON</button>
-        <button id="btnImportAcc" class="btn-ok" type="button" onclick="triggerImportAccounts()">📥 批量导入 JSON</button>
-        <input id="accImportFile" type="file" accept=".json,application/json" style="display:none" onchange="handleImportAccountsFile(this)" />
+        <button id="btnImportAcc" class="btn-ok" type="button" onclick="triggerImportAccounts()">📥 批量导入 JSON / JSONL</button>
+        <input id="accImportFile" type="file" accept=".json,.jsonl,application/json,application/x-ndjson,text/plain" style="display:none" onchange="handleImportAccountsFile(this)" />
         <button id="btnPruneZero" class="btn-danger" type="button" onclick="pruneZeroBalances()">清空零余额账号</button>
       </div>
     </h2>
@@ -701,12 +701,23 @@ async function handleImportAccountsFile(inp) {
   const toast = el('balStatusToast');
   try {
     const text = await file.text();
-    const parsed = JSON.parse(text);
-    const count = Array.isArray(parsed)
-      ? parsed.length
-      : (parsed && typeof parsed === 'object' ? Object.keys(parsed.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : parsed).length : 0);
+    let count = 0;
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) count = parsed.length;
+      else if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.email === 'string' && (parsed.session || parsed.cookie || parsed.cookies)) count = 1;
+        else count = Object.keys(parsed.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : parsed).length;
+      }
+    } catch {
+      for (const rawLine of text.split(/\\r?\\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#') || line.startsWith('//')) continue;
+        try { const obj = JSON.parse(line); if (obj && typeof obj === 'object') count++; } catch {}
+      }
+    }
     if (!count) {
-      alert('文件中未识别到可导入的账号记录');
+      alert('文件中未识别到可导入的账号记录（支持 JSON / JSONL）');
       return;
     }
     const overwrite = confirm(
@@ -718,7 +729,7 @@ async function handleImportAccountsFile(inp) {
     toast.style.color = 'var(--muted)';
     const d = await api('/admin/accounts/import', {
       method: 'POST',
-      body: JSON.stringify({ accounts: parsed, overwrite, onlyValid: true }),
+      body: JSON.stringify({ content: text, overwrite, onlyValid: true }),
     });
     toast.textContent = '导入完成：新增 ' + (d.imported || 0) + ' / 更新 ' + (d.updated || 0) + ' / 跳过 ' + (d.skipped || 0) + ' / 无效 ' + (d.invalid || 0) + '（当前共 ' + (d.totalAfter || 0) + ' 个，在线 ' + (d.inPool || 0) + '）';
     toast.style.color = 'var(--ok)';

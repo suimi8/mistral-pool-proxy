@@ -25,7 +25,7 @@ import {
   probeCloudflare,
   getTlsBridgeStatus,
 } from './mistral-api.mjs';
-import { loadAccountsFile, writeAccountsAtomic } from './account-store.mjs';
+import { loadAccountsFile, parseAccountsContent, writeAccountsAtomic } from './account-store.mjs';
 import {
   computeAccountBalance,
   DEFAULT_LOW_BALANCE_THRESHOLD,
@@ -2607,7 +2607,7 @@ export function createPoolEngine(options = {}) {
   function importAccounts({ accounts = null, content = null, overwrite = false, onlyValid = true } = {}) {
     let raw = accounts;
     if (raw == null && typeof content === 'string' && content.trim()) {
-      raw = JSON.parse(content);
+      raw = parseAccountsContent(content);
     }
     if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.accounts && typeof raw.accounts === 'object') {
       raw = raw.accounts;
