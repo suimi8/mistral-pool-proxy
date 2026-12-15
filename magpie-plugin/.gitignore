@@ -1,0 +1,13 @@
+node_modules/
+accounts.json
+accounts.json.*
+cookies/
+proxy_key.txt
+proxy_pool.json
+cf_clearance.json
+pool_strategy.txt
+web_search_mode.txt
+__pycache__/
+*.pyc
+*.zip
+.DS_Store
