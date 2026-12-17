@@ -9,9 +9,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { sendChat, foldStream, extractVisibleText } from './mistral-api.mjs';
 
-export const TOOLCALL_BLOCK_RE = /(?:^|\r?\n)[ \t]*(`{3,})(?:tool_calls|tool_call)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*(?=\r?\n|$)/g;
+export const TOOLCALL_BLOCK_RE = /(?:^|\r?\n|[：:。！？.!?\s])[ \t]*(`{3,})(?:tool_calls|tool_call)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*(?=\r?\n|$)/g;
 const ANY_FENCE_BLOCK_RE = /(?:^|\r?\n)[ \t]*(`{3,})(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*(?=\r?\n|$)/g;
-const OPEN_TOOLCALL_FENCE_RE = /(?:^|\r?\n)[ \t]*(`{3,})(?:tool_calls|tool_call)[ \t]*\r?\n/g;
+const OPEN_TOOLCALL_FENCE_RE = /(?:^|\r?\n|[：:。！？.!?\s])[ \t]*(`{3,})(?:tool_calls|tool_call)[ \t]*\r?\n/g;
 const OPEN_ANY_FENCE_RE = /(?:^|\r?\n)[ \t]*(`{3,})(?:json)?[ \t]*\r?\n/g;
 const XML_TOOLCALL_RE = /<(?:tool_call|function_call|invoke)\b[^>]*>([\s\S]*?)<\/(?:tool_call|function_call|invoke)>/gi;
 const BARE_TOOLCALL_START_RE = /[\[{][ \t\r\n]*(?:\{[ \t\r\n]*)?"(?:name|function)"[ \t\r\n]*:/g;
@@ -659,6 +659,7 @@ export function stripProtocolArtifacts(text) {
   s = s.replace(SPEC_BLOCK_RE, '');
   s = s.replace(/<\/?(?:tool_call|tool_calls|function_call|function_calls|invoke|arg_key|arg_value|parameter|param)\b[^>]*>/gi, '');
   s = s.replace(/^[ \t]*`{3,}(?:tool_calls|tool_call)[ \t]*$/gim, '');
+  s = s.replace(/[ \t]*`{3,}(?:tool_calls|tool_call)[ \t]*(?=\r?\n|$)/gim, '');
   s = s.replace(/^[ \t]*\[tool_result\b[^\]]*\][^\r\n]*(?:\r?\n)?/gim, '');
   s = s.replace(/^[ \t]*\[(?:Reminder|client|Assistant)\][^\r\n]*(?:\r?\n)?/gim, '');
   s = s.replace(/^[ \t]*`{1,3}[ \t]*$/gm, '');
@@ -847,8 +848,8 @@ function findFencedBlocks(raw, mode = 'tool_calls') {
   openRe.lastIndex = 0;
   let m;
   while ((m = openRe.exec(s))) {
-    const leadNl = m[0][0] === '\r' ? 2 : (m[0][0] === '\n' ? 1 : 0);
-    const blockStart = m.index + leadNl;
+    const tickOffset = m[0].indexOf('`');
+    const blockStart = m.index + (tickOffset >= 0 ? tickOffset : 0);
     const fenceLen = m[1].length;
     const bodyStart = m.index + m[0].length;
 
@@ -881,7 +882,7 @@ function findFencedBlocks(raw, mode = 'tool_calls') {
     // 兜底：围栏内 JSON 轻微畸形时，收集下一个开围栏前的候选闭合行，避免被内部 Markdown 围栏提前截断
     let limitIdx = s.length;
     if (mode === 'tool_calls') {
-      const nextProbe = new RegExp(`(?:^|\\r?\\n)[ \\t]*\\\`{3,}(?:tool_calls|tool_call)[ \\t]*\\r?\\n`, 'g');
+      const nextProbe = new RegExp(`(?:^|\\r?\\n|[：:。！？.!?\\s])[ \\t]*\\\`{3,}(?:tool_calls|tool_call)[ \\t]*\\r?\\n`, 'g');
       nextProbe.lastIndex = bodyStart;
       const nm = nextProbe.exec(s);
       if (nm) limitIdx = nm.index;
@@ -1398,7 +1399,7 @@ export function normalizeCallArgs(toolDef, args, clientCwd) {
 
 export function looksLikeBrokenToolCall(text) {
   const t = String(text || '');
-  if (/(?:^|\n)[ \t]*`{3,}(?:tool_calls|tool_call)[ \t]*(?:\r?\n|$)/.test(t)) {
+  if (/(?:^|\n|[：:。！？.!?\s])[ \t]*`{3,}(?:tool_calls|tool_call)[ \t]*(?:\r?\n|$)/.test(t)) {
     const blocks = findFencedBlocks(t, 'tool_calls');
     if (!blocks.length) return true;
     const extracted = extractToolCalls(t);
