@@ -153,11 +153,7 @@ export function startProxyServer(argv = process.argv.slice(2), opts = {}) {
     }
     if (req.method === 'GET' && p.startsWith('/v1/models/')) {
       const id = decodeURIComponent(p.slice('/v1/models/'.length));
-      if (!DEFAULT_MODEL_IDS.includes(id)) {
-        res.writeHead(404, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: `未知模型: ${id}`, type: 'invalid_request_error' } }));
-        return;
-      }
+      // 未知模型不再 404，返回通用信息（请求时透传上游判定）
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ id, object: 'model', owned_by: 'mistral', created: 1700000000 }));
       return;

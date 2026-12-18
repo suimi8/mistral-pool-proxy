@@ -68,6 +68,7 @@ import { createProxyPoolManager } from './proxy-pool.mjs';
 const CONTENT_BUDGETS = [90000, 56000, 32000, 18000];
 
 export const DEFAULT_MODEL_IDS = [
+  'mistral-5',
   'mistral-large-4-0',
   'mistral-medium-latest',
   'zai-glm-5-3',
@@ -76,6 +77,7 @@ export const DEFAULT_MODEL_IDS = [
 ];
 
 export const DEFAULT_MODELS_META = {
+  'mistral-5': { name: 'Mistral 5（Le Chat 反代）', limit: { context: 262144, output: 32768 } },
   'mistral-large-4-0': { name: 'Mistral Large 4.0（Le Chat 反代）', limit: { context: 262144, output: 32768 } },
   'mistral-medium-latest': { name: 'Mistral Medium（Le Chat 反代）', limit: { context: 131072, output: 16384 } },
   'zai-glm-5-3': { name: 'GLM-5.3（Le Chat 反代）', limit: { context: 204800, output: 32768 } },
@@ -2281,11 +2283,7 @@ export function createPoolEngine(options = {}) {
     }
     if (method === 'GET' && path.startsWith('/v1/models/')) {
       const id = decodeURIComponent(path.slice('/v1/models/'.length));
-      if (!DEFAULT_MODEL_IDS.includes(id)) {
-        return new Response(JSON.stringify({ error: { message: `未知模型: ${id}`, type: 'invalid_request_error' } }), {
-          status: 404, headers: { 'content-type': 'application/json' },
-        });
-      }
+      // 未知模型不再 404，返回通用信息（请求时透传上游判定）
       return new Response(JSON.stringify({ id, object: 'model', owned_by: 'mistral', created: 1700000000 }), {
         status: 200, headers: { 'content-type': 'application/json' },
       });

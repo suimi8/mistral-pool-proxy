@@ -157,6 +157,7 @@ export function loadCookie(configPath) {
 
 /** 已知有效的上游 model_alias 映射 */
 export const UPSTREAM_MODEL_ALIASES = new Set([
+  'mistral-5',
   'mistral-large-4-0',
   'zai-glm-5-3',
   'zai-glm-5-3-flash',
@@ -171,6 +172,8 @@ export function mapModelAlias(model) {
   if (stripped === 'deepseek-v4.1-flash') return 'deepseek-v4-1-flash-1017';
   if (stripped === 'mistral-large-latest' || stripped === 'mistral-large') return 'mistral-large-4-0';
   if (UPSTREAM_MODEL_ALIASES.has(stripped)) return stripped;
+  // 未知模型透传兜底：格式合法的 alias 直接交给上游判定，上游新出模型无需改代码
+  if (/^[a-z0-9][a-z0-9._-]*$/i.test(stripped)) return stripped;
   return null;
 }
 

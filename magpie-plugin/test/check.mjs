@@ -119,7 +119,8 @@ await test('插件 hooks 与双登录模式声明', async () => {
   await hooks.config(cfg);
   const prov = cfg.provider['mistral-pool'];
   assert.equal(prov.npm, '@ai-sdk/openai-compatible');
-  assert.equal(Object.keys(prov.models).length, 5);
+  assert.equal(Object.keys(prov.models).length, 6);
+  assert.equal(prov.models['mistral-5'].tool_call, true);
   assert.equal(prov.models['mistral-large-4-0'].tool_call, true);
   assert.equal(prov.models['mistral-large-4-0'].attachment, true);
   assert.deepEqual(prov.models['mistral-large-4-0'].modalities, { input: ['text', 'image'] });
@@ -769,7 +770,10 @@ await test('端点补齐（models/:id + profile POST）、ensureUp 参数透传�
     // 直连引擎新管理端点
     const eng = createPoolEngine({ accountsFile: accFile, keyFile, profileFile });
     assert.equal((await eng.handleFetch('http://x/v1/models/mistral-large-4-0')).status, 200);
-    assert.equal((await eng.handleFetch('http://x/v1/models/no-such-model')).status, 404);
+    // 未知模型透传兜底：不再 404，返回通用信息，由对话请求透传上游判定
+    const unknownModelRes = await eng.handleFetch('http://x/v1/models/no-such-model');
+    assert.equal(unknownModelRes.status, 200);
+    assert.equal((await unknownModelRes.json()).id, 'no-such-model');
     const pPost = await eng.handleFetch('http://x/admin/profile', {
       method: 'POST',
       body: JSON.stringify({ profile: 'desktop' }),
@@ -911,7 +915,7 @@ await test('provider.models 本地池无端口零报错 + Free 账号反代轮�
       );
       assert.equal(fetchAttempted, false);
       assert.notEqual(list, givenModels);
-      assert.equal(Object.keys(list).length, 5);
+      assert.equal(Object.keys(list).length, 6);
     } finally {
       globalThis.fetch = origFetch;
     }
