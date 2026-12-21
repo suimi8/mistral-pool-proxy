@@ -63,6 +63,51 @@ bash start.sh
 | `NO_PROXY` | 不走代理的主机列表 |
 | `MAGPIE_MISTRAL_DEBUG=1` | 开启详细调试日志 |
 
+## 维护与发版指南
+
+本节面向维护者，说明如何在**本仓库**内迭代反代核心并发布新版本。本仓库为纯反代分发版，所有改动都必须是通用的代理 / 调度 / 协议能力，不得引入任何账号获取类功能。
+
+### 账号库兼容说明
+
+反代服务与插件均支持拆分账号库：当同目录同时存在 `accounts.json` 与 `plugin_accounts.json` 时，优先读取 `plugin_accounts.json`（由 `resolvePluginAccountsFile()` 完成重定向）。因此用户可自由选择单文件或拆分文件管理账号，无需改动配置。
+
+### 更新插件与发版流程
+
+在仓库根目录执行（需已登录 GitHub CLI 且具备 `repo` 权限）：
+
+```bash
+# 全局未配 git 身份时，clone 后先本地设置
+git config user.name "<your-name>"
+git config user.email "<your-email>"
+
+# 1) 改动 magpie-plugin/ 后跑通双运行时单测
+node magpie-plugin/test/check.mjs
+bun magpie-plugin/test/check.mjs
+
+# 2) 自检：确认没有非反代类代码/接口混入（关键词用变量拼接，避免文档本身字面命中）
+BAD="regist""rar|fei""mao|zjk""dongao|自动注""册|绑""卡|mistral_regist""er|cards"".txt"
+grep -rniE "$BAD" magpie-plugin --include="*.mjs" --include="*.json" --include="*.md" --include="*.py"
+# 预期 0 命中
+
+# 3) 提交 / 推送 / 打 Tag / 发 Release
+git add -A && git commit -m "feat(vX.Y.Z): <说明>"
+git push origin main
+git tag vX.Y.Z && git push origin vX.Y.Z
+gh release create vX.Y.Z --repo suimi8/mistral-pool-proxy \
+  --title "vX.Y.Z <标题>" --notes "## 更新内容 (vX.Y.Z)\n- ..."
+
+# 4) 打包 Magpie 插件 zip（扁平结构）并附到 Release
+cd magpie-plugin
+python -c "import zipfile,os; fs=sorted(os.path.relpath(os.path.join(r,f),'.').replace(os.sep,'/') for r,d,ff in os.walk('.') if '__pycache__' not in r for f in ff); z=zipfile.ZipFile('../magpie-provider-mistral-pool-vX.Y.Z.zip','w',zipfile.ZIP_DEFLATED); [z.write(f,f) for f in fs]; z.close()"
+cd ..
+gh release upload vX.Y.Z magpie-provider-mistral-pool-vX.Y.Z.zip \
+  --repo suimi8/mistral-pool-proxy --clobber
+```
+
+> **换行符陷阱**：与其他分支对比同名源码时，行尾差异（LF / CRLF）会造成大量假改动，务必用 `diff --strip-trailing-cr` 查看真实差异；`git add -A` 后 Git 会按 `.gitattributes` 自动规范化行尾，暂存区只保留真实改动。
+
+> **发版自检清单**：单测 node/bun 均全过 · 非反代关键词 0 命中 · 无敏感数据文件（`accounts.json`、`proxy_key.txt*`、`cookies/` 等）· `package.json` 版本号已更新 · Release notes 与 zip 包版本一致。
+
 ## License
 
 MIT
