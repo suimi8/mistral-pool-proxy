@@ -401,8 +401,6 @@ let activeJobId = null;
 let pollTimer = null;
 let initialEnrolledSnapshot = null;
 
-syncExhaustUI();
-
 if (oauthSession) {
   el('oauthBanner').classList.add('show');
 }
@@ -590,14 +588,6 @@ async function refreshStatus() {
     if (initialEnrolledSnapshot == null) initialEnrolledSnapshot = acc.accounts?.length || 0;
     renderLowBalance();
     renderAccounts();
-    try {
-      const jList = await api('/admin/register');
-      const latest = (jList.jobs || [])[0];
-      if (latest && latest.status === 'running' && activeJobId !== latest.id) {
-        renderJob(latest);
-        beginPolling(latest.id);
-      }
-    } catch {}
   } catch (e) {
     el('healthBadge').textContent = '连接失败: ' + e.message;
     el('healthBadge').className = 'badge badge-err';

@@ -16,7 +16,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadAccountsFile } from './src/account-store.mjs';
 import {
@@ -35,6 +35,17 @@ import { setChatProxy, setClientProfile } from './src/mistral-api.mjs';
 import { applyPluginUpdate, checkForPluginUpdate } from './src/updater.mjs';
 import { cookieOf, createPoolEngine, DEFAULT_MODEL_IDS, DEFAULT_MODELS_META, normalizeCookieInput } from './src/pool-engine.mjs';
 import { clearUsageCache, probeDirectUsage, probePoolUsage } from './src/usage.mjs';
+
+function resolvePluginAccountsFile(p) {
+  const abs = resolve(p || 'accounts.json');
+  try {
+    if (basename(abs).toLowerCase() === 'accounts.json') {
+      const split = join(dirname(abs), 'plugin_accounts.json');
+      if (existsSync(split)) return split;
+    }
+  } catch {}
+  return abs;
+}
 
 const PROVIDER_ID = 'mistral-pool';
 const DEFAULT_BASE = 'http://127.0.0.1:8799';
@@ -103,7 +114,7 @@ function resolveProjectDir(opts, metadata) {
   } catch {}
   for (const dir of candidates) {
     try {
-      if (existsSync(join(dir, PROXY_SCRIPT)) || existsSync(join(dir, 'accounts.json')) || existsSync(join(dir, 'test_pipe_config.json'))) {
+      if (existsSync(join(dir, PROXY_SCRIPT)) || existsSync(join(dir, 'plugin_accounts.json')) || existsSync(join(dir, 'accounts.json')) || existsSync(join(dir, 'test_pipe_config.json'))) {
         return dir;
       }
     } catch {}
@@ -121,7 +132,7 @@ function resolvePoolFiles(opts, metadata, dir) {
   };
   return {
     baseDir,
-    accountsFile: pick(opts?.accountsFile, 'accounts.json'),
+    accountsFile: pick(opts?.accountsFile, 'plugin_accounts.json') || pick(opts?.accountsFile, 'accounts.json'),
     configFile: pick(opts?.configFile, 'test_pipe_config.json'),
     keyFile: pick(opts?.keyFile, 'proxy_key.txt'),
     profileFile: pick(opts?.profileFile, 'client_profile.txt'),
@@ -135,7 +146,7 @@ function resolveProxySpawn(projectDir, opts = {}) {
   const pluginDir = dirname(fileURLToPath(import.meta.url));
   const bundled = join(pluginDir, BUNDLED_PROXY_SCRIPT);
   const hasExplicitPool = !!(opts?.accountsFile && existsSync(opts.accountsFile)) || !!(opts?.configFile && existsSync(opts.configFile));
-  const dirHasPool = !!(projectDir && (existsSync(join(projectDir, 'accounts.json')) || existsSync(join(projectDir, 'test_pipe_config.json'))));
+  const dirHasPool = !!(projectDir && (existsSync(join(projectDir, 'plugin_accounts.json')) || existsSync(join(projectDir, 'accounts.json')) || existsSync(join(projectDir, 'test_pipe_config.json'))));
   if (existsSync(bundled) && (dirHasPool || hasExplicitPool)) {
     const cwd = projectDir || (opts.accountsFile ? dirname(resolve(opts.accountsFile)) : dirname(resolve(opts.configFile)));
     return { script: bundled, cwd };
@@ -432,7 +443,7 @@ export const MistralPoolPlugin = async (_input, options) => {
   const poolEngines = new Map();
   function getInProcessPoolEngine(dir, metadata, { allowEmpty = false } = {}) {
     const files = resolvePoolFiles(opts, metadata, dir);
-    const accPath = files.accountsFile || (allowEmpty ? join(dir || resolveRegDir(metadata), 'accounts.json') : null);
+    const accPath = files.accountsFile || (allowEmpty ? resolvePluginAccountsFile(join(dir || resolveRegDir(metadata), 'accounts.json')) : null);
     if (!accPath && !files.configFile) return null;
     const keySig = `${accPath || ''}|${files.configFile || ''}|${files.keyFile || ''}|${!!opts.proOnly}|${!!opts.exposeReasoning}`;
     let eng = poolEngines.get(keySig);
@@ -656,7 +667,7 @@ export const MistralPoolPlugin = async (_input, options) => {
           prompts: [],
           async authorize(_inputs = {}, { signal } = {}) {
             const dir = resolveRegDir(null);
-            const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+            const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
             mkdirSync(dirname(accFile), { recursive: true });
             const base = normalizeBase(opts.baseURL || DEFAULT_BASE);
             let key = opts.apiKey || '';
@@ -793,11 +804,11 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         {
           type: 'oauth',
-          label: '🚀 一键打开 Mistral Pool 控制台面板（账号池 / 余额 / 过 CF 盾 / 注册）',
+          label: '🚀 一键打开 Mistral Pool 控制台面板（账号池 / 余额 / 过 CF 盾 / 批量导入导出）',
           prompts: [],
           async authorize() {
             const dir = resolveRegDir(null);
-            const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+            const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
             const base = normalizeBase(opts.baseURL || DEFAULT_BASE);
             let key = opts.apiKey || '';
             if (!key) {
@@ -1116,7 +1127,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         args: { type: 'object', properties: {} },
         async execute() {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const base = normalizeBase(opts.baseURL || DEFAULT_BASE);
           let key = opts.apiKey || '';
           if (!key) {
@@ -1144,7 +1155,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         args: { type: 'object', properties: {} },
         async execute() {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const accs = loadAccountsFile(accFile);
           const list = Object.entries(accs);
           const valid = list.filter(([, a]) => a && a.valid !== false && cookieOf(a));
@@ -1197,7 +1208,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const res = await queryAllAccountBalances({
             accountsFile: accFile,
             emails: Array.isArray(args.emails) ? args.emails : null,
@@ -1234,7 +1245,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const res = await listLowBalanceAccounts({
             accountsFile: accFile,
             maxRemaining: args.maxRemaining !== undefined && args.maxRemaining !== null ? Number(args.maxRemaining) : DEFAULT_LOW_BALANCE_THRESHOLD,
@@ -1277,7 +1288,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const res = await pruneLowBalanceAccounts({
             accountsFile: accFile,
             maxRemaining: args.maxRemaining !== undefined && args.maxRemaining !== null ? Number(args.maxRemaining) : DEFAULT_LOW_BALANCE_THRESHOLD,
@@ -1316,7 +1327,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const emails = Array.isArray(args.emails) ? args.emails : [];
           if (!emails.length) {
             throw new Error('emails 必须为非空字符串数组');
@@ -1348,7 +1359,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const res = await pruneZeroBalanceAccounts({
             accountsFile: accFile,
             emails: Array.isArray(args.emails) ? args.emails : null,
@@ -1383,7 +1394,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const res = await listLowBalanceAccounts({
             accountsFile: accFile,
             maxRemaining: args.maxRemaining !== undefined && args.maxRemaining !== null ? Number(args.maxRemaining) : DEFAULT_LOW_BALANCE_THRESHOLD,
@@ -1426,7 +1437,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const res = await pruneLowBalanceAccounts({
             accountsFile: accFile,
             maxRemaining: args.maxRemaining !== undefined && args.maxRemaining !== null ? Number(args.maxRemaining) : DEFAULT_LOW_BALANCE_THRESHOLD,
@@ -1465,7 +1476,7 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         async execute(args = {}) {
           const dir = resolveRegDir(null);
-          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : join(dir, 'accounts.json');
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
           const emails = Array.isArray(args.emails) ? args.emails : [];
           if (!emails.length) {
             throw new Error('emails 必须为非空字符串数组');

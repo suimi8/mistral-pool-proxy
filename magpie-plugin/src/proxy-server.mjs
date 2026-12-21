@@ -5,7 +5,7 @@
  * 被根目录 reverse_proxy.mjs 与插件自带独立自启模式共同复用。
  */
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { StringDecoder } from 'node:string_decoder';
 import { createMcpHttpHandler } from './local-fs-mcp.mjs';
@@ -21,7 +21,18 @@ export function startProxyServer(argv = process.argv.slice(2), opts = {}) {
   const API_KEY_ARG = opts.apiKey ?? argOf('--api-key', null);
   const PORT = opts.port ?? parseInt(argOf('--port', '8799'), 10);
   const HOST = opts.host ?? argOf('--host', '127.0.0.1');
-  const ACCOUNTS_FILE = opts.accountsFile ?? argOf('--accounts', 'accounts.json');
+  const RAW_ACCOUNTS_FILE = opts.accountsFile ?? argOf('--accounts', 'accounts.json');
+  // Prefer plugin_accounts.json when the pool was split into a separate file.
+  const ACCOUNTS_FILE = (() => {
+    const p = resolve(RAW_ACCOUNTS_FILE);
+    try {
+      if (basename(p).toLowerCase() === 'accounts.json') {
+        const split = join(dirname(p), 'plugin_accounts.json');
+        if (existsSync(split)) return split;
+      }
+    } catch {}
+    return RAW_ACCOUNTS_FILE;
+  })();
   const PRO_ONLY = opts.proOnly ?? argv.includes('--pro-only');
   const STRATEGY_ARG = opts.poolStrategy ?? argOf('--pool-strategy', null);
   const WEB_SEARCH_MODE_ARG = opts.webSearchMode ?? argOf('--web-search-mode', null);

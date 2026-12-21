@@ -449,10 +449,11 @@ export function createPoolEngine(options = {}) {
     if (!strategyFile || !existsSync(strategyFile)) return null;
     try {
       const s = readFileSync(strategyFile, 'utf8').trim();
-      return s === 'round-robin' || s === 'pro-first' ? s : null;
+      return ['round-robin', 'pro-first', 'free-first', 'pro-only', 'free-only'].includes(s) ? s : null;
     } catch { return null; }
   };
-  let poolStrategy = (options.poolStrategy === 'round-robin' || options.poolStrategy === 'pro-first')
+  const STRATEGIES = ['round-robin', 'pro-first', 'free-first', 'pro-only', 'free-only'];
+  let poolStrategy = STRATEGIES.includes(options.poolStrategy)
     ? options.poolStrategy
     : (readStrategyFile() || (options.defaultStrategy === 'round-robin' ? 'round-robin' : 'pro-first'));
   const normalizeWebMode = (v) => (v === 'always' || v === 'off' || v === 'auto' ? v : null);
@@ -585,7 +586,7 @@ export function createPoolEngine(options = {}) {
   }
 
   function setStrategy(strategy) {
-    poolStrategy = strategy === 'round-robin' ? 'round-robin' : 'pro-first';
+    poolStrategy = STRATEGIES.includes(strategy) ? strategy : 'pro-first';
     if (strategyFile) {
       try { writeFileSync(strategyFile, `${poolStrategy}\n`); } catch {}
     }
@@ -693,7 +694,11 @@ export function createPoolEngine(options = {}) {
     pool.push(...next);
     if (added || removed) {
       const proN = next.filter((a) => a.pro === true).length;
-      const stratDesc = poolStrategy === 'round-robin' ? 'Pro + Free 混合轮询' : 'Pro 优先轮换，Free 兜底';
+      const stratDesc = poolStrategy === 'round-robin' ? 'Pro + Free 混合轮询'
+        : poolStrategy === 'pro-first' ? 'Pro 优先轮换，Free 兜底'
+        : poolStrategy === 'free-first' ? 'Free 优先轮换，Pro 兜底'
+        : poolStrategy === 'pro-only' ? '仅使用 Pro 账号'
+        : '仅使用 Free 账号';
       console.log(`[池] ${reason}: 新增 ${added} / 移除 ${removed}，当前 ${pool.length} 个`
         + `（Pro ${proN} / Free ${pool.length - proN}，调度: ${stratDesc}）`
         + (invalidSkipped ? `；跳过 ${invalidSkipped} 个失效账号` : '')
@@ -768,7 +773,16 @@ export function createPoolEngine(options = {}) {
       rrCursor++;
       return acc;
     }
-    for (const wantPro of [true, false]) {
+    if (poolStrategy === 'pro-only' || poolStrategy === 'free-only') {
+      const wantPro = poolStrategy === 'pro-only';
+      const group = pool.filter((a) => a.pro === wantPro && !a.authFailed && a.blockedUntil <= now && !excludeEmails?.has(a.email));
+      if (!group.length) return null;
+      const acc = group[rrCursor % group.length];
+      rrCursor++;
+      return acc;
+    }
+    // 兜底分档：free-first 先轮 Free 再轮 Pro，其余策略先 Pro 后 Free
+    for (const wantPro of (poolStrategy === 'free-first' ? [false, true] : [true, false])) {
       const group = pool.filter((a) => a.pro === wantPro && !a.authFailed && a.blockedUntil <= now && !excludeEmails?.has(a.email));
       if (!group.length) continue;
       const acc = group[rrCursor % group.length];
@@ -1464,6 +1478,20 @@ export function createPoolEngine(options = {}) {
           if (pool.length > 1) blockAccount(acc, e.retryAfter, '限速');
           removeConvEntry(key, useConv);
           continue;
+        }
+        if (e.status === 403 && /subscription tier|not available in your/i.test(e.message || '')) {
+          // 免费账号请求付费模型（如 DeepSeek 系列）时上游返回 403：
+          // 视为账号-模型不匹配而非请求失败，切到 Pro 账号重试；
+          // 若已切换过仍遇 403（池内无可用 Pro），向客户端抛出可读的中文错误。
+          if (!preferProRetry && pool.some((a) => a.pro)) {
+            preferProRetry = true;
+            console.log(`[调度] 账号 ${acc.email} 无权使用模型 ${chatOpts?.model || '(未知)'}（订阅限制），切换 Pro 账号重试...`);
+            removeConvEntry(key, useConv);
+            continue;
+          }
+          const friendly = new Error(`模型 ${chatOpts?.model || '该模型'} 需要 Pro 订阅：账号池中所有可用账号均为 Free，无权限调用。请升级订阅或补充 Pro 账号到池中。`);
+          friendly.status = 403;
+          throw friendly;
         }
         if (e.cfChallenged) {
           if (pickedProxy?.key && pickedProxy.source !== 'request') {
