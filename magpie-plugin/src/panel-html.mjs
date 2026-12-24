@@ -173,6 +173,26 @@ export function renderPanelHtml() {
     </div>
   </div>
 
+  <div id="pasteImportModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;align-items:center;justify-content:center;padding:16px">
+    <div class="card" style="width:min(640px,96vw);margin:0;box-shadow:0 20px 50px rgba(0,0,0,.25)">
+      <h2 style="margin-bottom:10px">
+        <span>📋 粘贴批量导入账号（支持 JSON / JSONL）</span>
+        <button type="button" class="btn-sm" onclick="closePasteImportModal()">关闭</button>
+      </h2>
+      <div class="muted" style="font-size:12px;margin-bottom:8px">直接粘贴 <code>accounts.json</code>（对象或数组）或 <code>accounts.jsonl</code>（每行一条 JSON 记录），自动合并入池并热重载。</div>
+      <textarea id="pasteImportText" style="min-height:220px;font-family:ui-monospace,Consolas,monospace;font-size:12px" placeholder='{"user@example.com":{"email":"user@example.com","valid":true,"session":{"cookies":{"ory_session_...":"..."}}}}'></textarea>
+      <label class="checkline" style="margin-top:8px">
+        <input type="checkbox" id="pasteImportOverwrite" checked />
+        覆盖同邮箱旧记录（推荐用于更新最新 Cookie）
+      </label>
+      <div class="toast" id="pasteImportToast"></div>
+      <div class="row" style="margin-top:10px;margin-bottom:0;justify-content:flex-end">
+        <button type="button" onclick="closePasteImportModal()">取消</button>
+        <button type="button" class="btn-ok" id="btnSubmitPasteImport" onclick="submitPasteImport()">确认批量导入</button>
+      </div>
+    </div>
+  </div>
+
   <div id="updateModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;align-items:center;justify-content:center;padding:16px">
     <div class="card" style="width:min(620px,96vw);margin:0;box-shadow:0 20px 50px rgba(0,0,0,.25)">
       <h2 style="margin-bottom:10px">
@@ -359,6 +379,7 @@ export function renderPanelHtml() {
         <button id="btnQueryBal" class="btn-secondary" type="button" onclick="queryAllBalances()">查询全部余额</button>
         <button id="btnExportAcc" class="btn-secondary" type="button" onclick="exportAccountsJson()">📤 导出 JSON</button>
         <button id="btnImportAcc" class="btn-ok" type="button" onclick="triggerImportAccounts()">📥 批量导入 JSON / JSONL</button>
+        <button id="btnPasteImportAcc" class="btn-secondary" type="button" onclick="openPasteImportModal()">📋 粘贴导入</button>
         <input id="accImportFile" type="file" accept=".json,.jsonl,application/json,application/x-ndjson,text/plain" style="display:none" onchange="handleImportAccountsFile(this)" />
         <button id="btnPruneZero" class="btn-danger" type="button" onclick="pruneZeroBalances()">清空零余额账号</button>
       </div>
@@ -729,6 +750,49 @@ async function handleImportAccountsFile(inp) {
     toast.style.color = 'var(--err)';
   } finally {
     inp.value = '';
+  }
+}
+
+function openPasteImportModal() {
+  el('pasteImportToast').textContent = '';
+  el('pasteImportModal').style.display = 'flex';
+  el('pasteImportText').focus();
+}
+
+function closePasteImportModal() {
+  el('pasteImportModal').style.display = 'none';
+}
+
+async function submitPasteImport() {
+  const text = String(el('pasteImportText').value || '').trim();
+  const toast = el('pasteImportToast');
+  const mainToast = el('balStatusToast');
+  const btn = el('btnSubmitPasteImport');
+  if (!text) {
+    toast.textContent = '请先粘贴 JSON 或 JSONL 账号内容';
+    toast.style.color = 'var(--err)';
+    return;
+  }
+  btn.disabled = true;
+  toast.textContent = '正在解析并批量导入账号...';
+  toast.style.color = 'var(--muted)';
+  try {
+    const overwrite = Boolean(el('pasteImportOverwrite').checked);
+    const d = await api('/admin/accounts/import', {
+      method: 'POST',
+      body: JSON.stringify({ content: text, overwrite, onlyValid: true }),
+    });
+    const msg = '导入完成：新增 ' + (d.imported || 0) + ' / 更新 ' + (d.updated || 0) + ' / 跳过 ' + (d.skipped || 0) + ' / 无效 ' + (d.invalid || 0) + '（当前共 ' + (d.totalAfter || 0) + ' 个，在线 ' + (d.inPool || 0) + '）';
+    mainToast.textContent = msg;
+    mainToast.style.color = 'var(--ok)';
+    el('pasteImportText').value = '';
+    closePasteImportModal();
+    await refreshStatus();
+  } catch (e) {
+    toast.textContent = '导入失败: ' + e.message;
+    toast.style.color = 'var(--err)';
+  } finally {
+    btn.disabled = false;
   }
 }
 

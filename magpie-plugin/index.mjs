@@ -18,7 +18,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadAccountsFile } from './src/account-store.mjs';
+import { loadAccountsFile, parseAccountsContent } from './src/account-store.mjs';
 import {
   computeAccountBalance,
   DEFAULT_LOW_BALANCE_THRESHOLD,
@@ -829,47 +829,68 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
       ],
 
-      importFrom: '选择 accounts.json（自动导入全部有效 Pro 与 Free 账号）或浏览器导出的 cookies JSON/TXT',
+      importFrom: '选择 accounts.json / accounts.jsonl（自动批量导入全部有效 Pro 与 Free 账号）或 Netscape cookies.txt / 逐行 Cookie',
       async import(texts = []) {
         const results = [];
         const seen = new Set();
+        const pushEntry = (item, fallbackEmail) => {
+          if (!item || typeof item !== 'object' || item.valid === false) return;
+          let ck = '';
+          if (typeof item.cookie === 'string' && item.cookie.trim()) {
+            ck = item.cookie.trim();
+          } else if (typeof item.key === 'string' && item.key.includes('ory_session_')) {
+            ck = item.key.trim();
+          } else if (item.cookies && typeof item.cookies === 'object' && !Array.isArray(item.cookies)) {
+            ck = Object.entries(item.cookies).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('; ');
+          } else {
+            ck = cookieOf(item);
+          }
+          if (!ck || seen.has(ck)) return;
+          seen.add(ck);
+          const email = String(item.email || item.session?.user?.email || fallbackEmail || `acct-${results.length + 1}`).trim();
+          results.push({
+            type: 'success',
+            key: ck,
+            email,
+            metadata: { mode: 'direct', email, pro: item.pro === true },
+          });
+        };
         for (const raw of texts) {
           const text = String(raw || '').trim();
           if (!text) continue;
-          try {
-            const parsed = JSON.parse(text);
-            const list = Array.isArray(parsed)
-              ? parsed
-              : (parsed && typeof parsed === 'object' ? Object.entries(parsed).map(([k, v]) => ({ email: v?.email || k, ...v })) : []);
-            for (const item of list) {
-              if (!item || item.valid === false) continue;
-              const ck = typeof item.cookie === 'string' && item.cookie.trim()
-                ? item.cookie.trim()
-                : (typeof item.key === 'string' && item.key.includes('ory_session_') ? item.key.trim() : cookieOf(item));
-              if (!ck || seen.has(ck)) continue;
-              seen.add(ck);
-              const email = item.email || item.session?.user?.email || `acct-${results.length + 1}`;
-              results.push({
-                type: 'success',
-                key: ck,
-                email,
-                metadata: { mode: 'direct', email, pro: item.pro === true },
-              });
+          const parsedMap = parseAccountsContent(text);
+          const entries = Object.entries(parsedMap || {});
+          if (entries.length > 0) {
+            for (const [k, v] of entries) {
+              pushEntry(v, k);
             }
-          } catch {
-            // 兜底：当成 Netscape cookies.txt 或原始 cookie 串解析
-            const pairs = [];
-            for (const line of text.split(/\r?\n/)) {
-              const t = line.trim();
-              if (!t || t.startsWith('#')) continue;
-              const cols = t.split('\t');
-              if (cols.length >= 7 && /^ory_/i.test(cols[5])) pairs.push(`${cols[5]}=${cols[6]}`);
-              else if (/ory_session_[^=]+=/.test(t)) pairs.push(t);
+            continue;
+          }
+          // 兜底：逐行 Cookie（ory_session_*=...）或 Netscape cookies.txt
+          const netscapePairs = [];
+          const rawCookieLines = [];
+          for (const line of text.split(/\r?\n/)) {
+            const t = line.trim();
+            if (!t || t.startsWith('#')) continue;
+            const cols = t.split('\t');
+            if (cols.length >= 7 && /^ory_/i.test(cols[5])) {
+              netscapePairs.push(`${cols[5]}=${cols[6]}`);
+            } else if (/ory_session_[^=\s]+=/.test(t)) {
+              rawCookieLines.push(t);
             }
-            const ck = pairs.join('; ');
-            if (ck && !seen.has(ck)) {
+          }
+          if (netscapePairs.length) {
+            const ck = netscapePairs.join('; ');
+            if (!seen.has(ck)) {
               seen.add(ck);
               results.push({ type: 'success', key: ck, metadata: { mode: 'direct', pro: false } });
+            }
+          }
+          for (const ck of rawCookieLines) {
+            if (!seen.has(ck)) {
+              seen.add(ck);
+              const email = `acct-${results.length + 1}`;
+              results.push({ type: 'success', key: ck, email, metadata: { mode: 'direct', email, pro: false } });
             }
           }
         }
