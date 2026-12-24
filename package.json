@@ -1,9 +1,15 @@
 {
   "name": "mistral-pool-proxy",
-  "version": "1.8.22",
+  "version": "1.8.23",
   "description": "Standalone Mistral Le Chat multi-account reverse proxy & WebUI panel (OpenAI & Anthropic APIs, batch import/export, proxy pool, Cloudflare bridge, and Magpie plugin)",
   "type": "module",
-  "main": "./reverse_proxy.mjs",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "bin": {
+    "mistral-proxy": "./reverse_proxy.mjs"
+  },
   "scripts": {
     "start": "node reverse_proxy.mjs",
     "webui": "node reverse_proxy.mjs --open",
@@ -15,5 +21,14 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "magpie": {
+    "name": "Mistral Pool（Le Chat 反代 / 直连）",
+    "summary": {
+      "en": "Mistral Le Chat plugin for Magpie: supports both local reverse-proxy account pool (Pro-first scheduling) and standalone direct cookie mode, with streaming, OpenAI/Vibe tool bridge and quota windows.",
+      "zh": "Mistral Le Chat 插件：支持本地反代账号池（Pro 优先轮换）与零端口直连 Cookie 双模式，支持流式、函数调用/Vibe 原生工具桥、批量导入导出与月度额度窗口。"
+    },
+    "icon": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23ff7000'/><path d='M14 46 26 18h4l6 16 6-16h4l12 28h-7l-8-19-7 19h-6l-7-19-6 19z' fill='white'/></svg>",
+    "maxConcurrency": 4
+  }
 }
