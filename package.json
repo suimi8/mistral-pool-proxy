@@ -7,6 +7,15 @@
   "exports": {
     ".": "./index.mjs"
   },
+  "files": [
+    "index.mjs",
+    "reverse_proxy.mjs",
+    "magpie-plugin",
+    "start.sh",
+    "stop.sh",
+    "README.md",
+    "package.json"
+  ],
   "bin": {
     "mistral-proxy": "./reverse_proxy.mjs"
   },

@@ -43,9 +43,25 @@ bash start.sh
 
 ## 方式二：作为 Magpie / OpenCode 插件使用
 
+### 推荐：直接填写 GitHub 仓库地址一键安装
+
+在 Magpie **「插件管理 → 已有想装的？」** 输入框中直接填入：
+
+```text
+github:suimi8/mistral-pool-proxy
+```
+
+点击 **「安装」** 即可自动拉取并加载（桌面版与 Server 版 Magpie 均支持），或使用命令行：
+
+```bash
+magpie plugin add github:suimi8/mistral-pool-proxy
+```
+
+### 备选：手动下载 Release 安装
+
 1. 从 [Releases](https://github.com/suimi8/mistral-pool-proxy/releases) 下载最新 `magpie-provider-mistral-pool-v*.zip`；
-2. 解压到 Magpie 插件目录或通过 Magpie 插件管理导入；
-3. 打开 `/panel` 点击 **「批量导入 accounts.json」** 导入已有账号池即可开始使用，后续可在面板直接一键在线热更新。
+2. 解压到本地目录后，在 Magpie 中填入该目录路径导入；
+3. 打开 `/panel` 点击 **「📥 批量导入 JSON / JSONL」** 或 **「📋 粘贴导入」** 批量导入已有账号池即可开始使用，后续可在面板直接一键在线热更新。
 
 ## 批量导入 / 导出与常用命令
 
