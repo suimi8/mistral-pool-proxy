@@ -25,6 +25,7 @@ import {
   probeCloudflare,
   getTlsBridgeStatus,
 } from './mistral-api.mjs';
+import { pruneMessagesImages } from './official-relay.mjs';
 import { loadAccountsFile, parseAccountsContent, writeAccountsAtomic } from './account-store.mjs';
 import {
   computeAccountBalance,
@@ -1550,7 +1551,13 @@ export function createPoolEngine(options = {}) {
    * 统一处理 /v1/chat/completions（底层输出解耦，同时支持 Node ServerResponse 与 Web Response）
    */
   async function handleChatCompletion(body, sink, { signal = null } = {}) {
-    let messages = Array.isArray(body?.messages) ? body.messages.slice() : [];
+    let messages = Array.isArray(body?.messages)
+      ? body.messages.map((m) => (m && Array.isArray(m.content) ? { ...m, content: m.content.slice() } : m))
+      : [];
+    const imgStat = pruneMessagesImages({ messages }, 8);
+    if (imgStat.pruned > 0) {
+      console.log(`[图片裁剪] 检测到 ${imgStat.total} 张历史图片，已自动省略旧图 ${imgStat.pruned} 张，保留最新 ${imgStat.kept} 张`);
+    }
     const model = body?.model || 'mistral-large-latest';
     const stream = !!body?.stream;
     const convId = body?.conversation_id ?? body?.conversationId ?? body?.user ?? null;

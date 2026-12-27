@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { StringDecoder } from 'node:string_decoder';
 import { createMcpHttpHandler } from './local-fs-mcp.mjs';
 import { getClientProfile, setChatProxy, setClientProfile } from './mistral-api.mjs';
+import { handleOfficialRelay } from './official-relay.mjs';
 import { createPoolEngine, DEFAULT_MODEL_IDS } from './pool-engine.mjs';
 
 export function startProxyServer(argv = process.argv.slice(2), opts = {}) {
@@ -109,7 +110,12 @@ export function startProxyServer(argv = process.argv.slice(2), opts = {}) {
     if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
 
     if (p.startsWith('/v1/') && !authOk(req, url)) return authFail(res);
-    if ((p.startsWith('/admin/') || p === '/panel' || p === '/mcp') && !isLoopback(req) && !authOk(req, url)) return authFail(res);
+    if ((p.startsWith('/admin/') || p === '/panel' || p === '/mcp' || p.startsWith('/official/')) && !isLoopback(req) && !authOk(req, url)) return authFail(res);
+
+    if (p.startsWith('/official/v1/')) {
+      await handleOfficialRelay(req, res, url, { proxy: PROXY_ARG || undefined });
+      return;
+    }
 
     if (p === '/mcp') {
       await handleMcpHttp(req, res);
