@@ -32,6 +32,7 @@ import {
 import { createMagpieFsTools } from './src/local-fs-tools.mjs';
 import { createMagpieWebTools } from './src/web-tools.mjs';
 import { setChatProxy, setClientProfile } from './src/mistral-api.mjs';
+import { createOfficialFetch, isOfficialApiKeyCredential, OFFICIAL_BASE_URL, parseOfficialApiKeys } from './src/official-fetch.mjs';
 import { applyPluginUpdate, checkForPluginUpdate } from './src/updater.mjs';
 import { cookieOf, createPoolEngine, DEFAULT_MODEL_IDS, DEFAULT_MODELS_META, normalizeCookieInput } from './src/pool-engine.mjs';
 import { clearUsageCache, probeDirectUsage, probePoolUsage } from './src/usage.mjs';
@@ -184,7 +185,7 @@ function toProviderModels(ids, opts = {}) {
       return [
         id,
         {
-          name: def.name || id,
+          name: (opts.official ? String(def.name || id).replace(/\s*[（(]Le Chat 反代[)）]\s*$/g, '') : (def.name || id)),
           ...(def.limit ? { limit: { ...def.limit } } : {}),
           tool_call: true,
           attachment: true,
@@ -650,6 +651,19 @@ export const MistralPoolPlugin = async (_input, options) => {
         },
         {
           type: 'api',
+          label: 'Mistral 官方 API Key（直连，零端口，自动裁剪 ≤ 8 张图）',
+          placeholder: '粘贴 mstrl_... 官方 API Key（支持多个，逗号/换行分隔自动轮询）',
+          prompts: [
+            {
+              type: 'text',
+              key: 'proxy',
+              message: '可选出口代理（留空直连，例 http://127.0.0.1:7897）',
+              placeholder: '',
+            },
+          ],
+        },
+        {
+          type: 'api',
           label: 'Mistral 会话 Cookie（直连独立模式，无需启动外部反代）',
           placeholder: '粘贴整段 cookie（须包含 ory_session_...=...）',
           prompts: [
@@ -902,6 +916,21 @@ export const MistralPoolPlugin = async (_input, options) => {
         if (!a) return {};
         rememberPoolAuth(a);
 
+        if (isOfficialApiKeyCredential(a)) {
+          const keys = parseOfficialApiKeys(a.key);
+          if (!keys.length) return {};
+          return {
+            baseURL: OFFICIAL_BASE_URL,
+            apiKey: keys[0],
+            fetch: createOfficialFetch(keys, {
+              maxImages: 8,
+              injectVibeSource: true,
+              proxy: a?.metadata?.proxy || opts.proxy || '',
+              maxNetRetries: 3,
+            }),
+          };
+        }
+
         if (isDirectCredential(a)) {
           const accounts = parseDirectAccounts(a.key, a?.metadata);
           if (!accounts.length) return {};
@@ -1044,6 +1073,49 @@ export const MistralPoolPlugin = async (_input, options) => {
       async usage(getAuth) {
         const a = await getAuth();
         if (!a) return { windows: [] };
+        if (isOfficialApiKeyCredential(a)) {
+          const keys = parseOfficialApiKeys(a.key);
+          if (!keys.length) return { windows: [] };
+          const dir = resolveProjectDir(opts, a?.metadata);
+          const accFile = opts.accountsFile ? resolve(opts.accountsFile) : resolvePluginAccountsFile(join(dir, 'accounts.json'));
+          const allAccs = loadAccountsFile(accFile);
+          const keySet = new Set(keys);
+          const matched = Object.values(allAccs || {}).filter((acc) => acc && keySet.has(String(acc.api_key || '').trim()));
+          if (!matched.length) {
+            return { plan: keys.length > 1 ? `官方 API 池 (${keys.length} Key)` : 'Mistral 官方 API', windows: [] };
+          }
+          const windows = [];
+          const pcts = [];
+          const resets = [];
+          for (const acc of matched) {
+            const ck = cookieOf(acc);
+            let live = null;
+            if (ck) {
+              try { live = await probeDirectUsage(ck, { proxy: a?.metadata?.proxy || opts.proxy }); } catch {}
+            }
+            const w = live?.windows?.[0];
+            if (w && typeof w.used === 'number') {
+              pcts.push(w.used);
+              if (w.resetsAt) resets.push(w.resetsAt);
+            } else if (typeof acc?.budget?.usage_percentage === 'number') {
+              pcts.push(Math.min(100, Math.max(0, Math.round(acc.budget.usage_percentage))));
+              const rt = Date.parse(acc.budget.reset_at || '');
+              if (Number.isFinite(rt) && rt > Date.now()) resets.push(rt);
+            }
+          }
+          if (pcts.length) {
+            const used = Math.round(pcts.reduce((s, x) => s + x, 0) / pcts.length);
+            windows.push({
+              name: matched.length > 1 ? `Pro 官方池 (${matched.length} Key)` : 'Pro 月度额度',
+              used,
+              ...(resets.length ? { resetsAt: Math.min(...resets), span: 30 * 24 * 3600 } : {}),
+            });
+          }
+          const label = matched.length === 1
+            ? `官方 API · ${matched[0].email || 'Pro'}`
+            : `官方 API 池 · ${matched.length}/${keys.length} Pro 已关联`;
+          return { plan: label, windows };
+        }
         if (isDirectCredential(a)) {
           const accounts = parseDirectAccounts(a.key, a?.metadata);
           const ck = accounts[0]?.cookie || normalizeCookieInput(a.key);
@@ -1074,6 +1146,33 @@ export const MistralPoolPlugin = async (_input, options) => {
       id: PROVIDER_ID,
       async models(provider, { auth, signal } = {}) {
         rememberPoolAuth(auth);
+        if (isOfficialApiKeyCredential(auth)) {
+          const keys = parseOfficialApiKeys(auth?.key);
+          const fallbackModels = (provider?.models && Object.keys(provider.models).length)
+            ? provider.models
+            : toProviderModels(DEFAULT_MODEL_IDS, opts);
+          if (!keys.length) return fallbackModels;
+          const { signal: reqSig, cleanup } = combineAbortSignal(signal, 8000);
+          try {
+            const r = await fetch(`${OFFICIAL_BASE_URL}/models`, {
+              headers: authHeaders(keys[0]),
+              signal: reqSig,
+            });
+            if (!r.ok) return fallbackModels;
+            const j = await r.json();
+            const ids = [...new Set([
+              ...DEFAULT_MODEL_IDS,
+              ...(Array.isArray(j?.data) ? j.data : [])
+                .map((m) => m?.id)
+                .filter((id) => typeof id === 'string' && id.length > 0),
+            ])];
+            return toProviderModels(ids, { ...opts, official: true });
+          } catch {
+            return fallbackModels;
+          } finally {
+            cleanup();
+          }
+        }
         if (isDirectCredential(auth) || opts.inProcess === true) {
           return toProviderModels(DEFAULT_MODEL_IDS, opts);
         }

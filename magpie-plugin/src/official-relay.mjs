@@ -39,6 +39,22 @@ export function pruneMessagesImages(body, maxImages = DEFAULT_MAX_IMAGES) {
   return { total, pruned: dropCount, kept: maxImages };
 }
 
+export function sanitizeOfficialMessages(body) {
+  if (!body || !Array.isArray(body.messages)) return 0;
+  let stripped = 0;
+  const extraKeys = ['reasoning_content', 'reasoning', 'thinking', 'thinking_blocks', 'cache_control'];
+  for (const msg of body.messages) {
+    if (!msg || typeof msg !== 'object') continue;
+    for (const k of extraKeys) {
+      if (k in msg) {
+        delete msg[k];
+        stripped++;
+      }
+    }
+  }
+  return stripped;
+}
+
 function buildUpstreamHeaders(reqHeaders, bodyBuf) {
   const skip = new Set(['host', 'connection', 'content-length', 'accept-encoding', 'transfer-encoding']);
   const out = {};
@@ -78,8 +94,11 @@ export async function handleOfficialRelay(req, res, url, opts = {}) {
       try {
         const parsed = JSON.parse(bodyBuf.toString('utf8'));
         const stat = pruneMessagesImages(parsed, maxImages);
+        const stripped = sanitizeOfficialMessages(parsed);
         if (stat.pruned > 0) {
           console.log(`[official-relay] 检测到 ${stat.total} 张历史图片，已自动裁剪旧图 ${stat.pruned} 张，保留最新 ${stat.kept} 张`);
+        }
+        if (stat.pruned > 0 || stripped > 0) {
           bodyBuf = Buffer.from(JSON.stringify(parsed), 'utf8');
         }
       } catch {

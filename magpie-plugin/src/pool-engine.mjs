@@ -78,12 +78,12 @@ export const DEFAULT_MODEL_IDS = [
 ];
 
 export const DEFAULT_MODELS_META = {
-  'mistral-5': { name: 'Mistral 5（Le Chat 反代）', limit: { context: 262144, output: 32768 } },
-  'mistral-large-4-0': { name: 'Mistral Large 4.0（Le Chat 反代）', limit: { context: 262144, output: 32768 } },
-  'mistral-medium-latest': { name: 'Mistral Medium（Le Chat 反代）', limit: { context: 131072, output: 16384 } },
-  'zai-glm-5-3': { name: 'GLM-5.3（Le Chat 反代）', limit: { context: 204800, output: 32768 } },
-  'zai-glm-5-3-flash': { name: 'GLM-5.3 Flash（Le Chat 反代）', limit: { context: 204800, output: 32768 } },
-  'deepseek-v4.1-flash': { name: 'DeepSeek V4.1 Flash（Le Chat 反代）', limit: { context: 131072, output: 32768 } },
+  'mistral-5': { name: 'Mistral 5', limit: { context: 262144, output: 32768 } },
+  'mistral-large-4-0': { name: 'Mistral Large 4.0', limit: { context: 262144, output: 32768 } },
+  'mistral-medium-latest': { name: 'Mistral Medium', limit: { context: 131072, output: 16384 } },
+  'zai-glm-5-3': { name: 'GLM-5.3', limit: { context: 204800, output: 32768 } },
+  'zai-glm-5-3-flash': { name: 'GLM-5.3 Flash', limit: { context: 204800, output: 32768 } },
+  'deepseek-v4.1-flash': { name: 'DeepSeek V4.1 Flash', limit: { context: 131072, output: 32768 } },
 };
 
 const USAGE_MAX_RECORDS = 5000;
