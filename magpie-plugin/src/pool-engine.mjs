@@ -66,7 +66,7 @@ import {
 } from './tools-bridge.mjs';
 import { createProxyPoolManager } from './proxy-pool.mjs';
 
-const CONTENT_BUDGETS = [90000, 56000, 32000, 18000];
+const CONTENT_BUDGETS = [90000, 56000, 32000, 18000, 10000, 6000];
 
 export const DEFAULT_MODEL_IDS = [
   'mistral-5',
