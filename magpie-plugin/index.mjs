@@ -919,6 +919,23 @@ export const MistralPoolPlugin = async (_input, options) => {
         if (isOfficialApiKeyCredential(a)) {
           const keys = parseOfficialApiKeys(a.key);
           if (!keys.length) return {};
+          const onProxyOnly = async (rawUrl, init) => {
+            const poolBase = normalizeBase(lastPoolAuth?.metadata?.baseURL || opts.baseURL || DEFAULT_BASE);
+            let poolKey = typeof lastPoolAuth?.key === 'string' && !lastPoolAuth.key.startsWith('mstrl_')
+              ? lastPoolAuth.key.trim()
+              : (opts.apiKey || '');
+            if (!poolKey) {
+              const pDir = resolveProjectDir(opts, lastPoolAuth?.metadata || a?.metadata);
+              try { poolKey = readFileSync(join(pDir, 'proxy_key.txt'), 'utf8').trim(); } catch {}
+            }
+            let subPath = '/v1/chat/completions';
+            try { const u = new URL(rawUrl); subPath = u.pathname + (u.search || ''); } catch {}
+            const h = new Headers(init?.headers || undefined);
+            if (poolKey) h.set('authorization', `Bearer ${poolKey}`);
+            else h.delete('authorization');
+            h.delete('content-length');
+            return fetch(`${poolBase}${subPath}`, { ...init, headers: h });
+          };
           return {
             baseURL: OFFICIAL_BASE_URL,
             apiKey: keys[0],
@@ -927,6 +944,7 @@ export const MistralPoolPlugin = async (_input, options) => {
               injectVibeSource: true,
               proxy: a?.metadata?.proxy || opts.proxy || '',
               maxNetRetries: 3,
+              onProxyOnly,
             }),
           };
         }
@@ -1160,12 +1178,10 @@ export const MistralPoolPlugin = async (_input, options) => {
             });
             if (!r.ok) return fallbackModels;
             const j = await r.json();
-            const ids = [...new Set([
-              ...DEFAULT_MODEL_IDS,
-              ...(Array.isArray(j?.data) ? j.data : [])
-                .map((m) => m?.id)
-                .filter((id) => typeof id === 'string' && id.length > 0),
-            ])];
+            const ids = (Array.isArray(j?.data) ? j.data : [])
+              .map((m) => m?.id)
+              .filter((id) => typeof id === 'string' && id.length > 0);
+            if (!ids.length) return fallbackModels;
             return toProviderModels(ids, { ...opts, official: true });
           } catch {
             return fallbackModels;
